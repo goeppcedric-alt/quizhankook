@@ -1,0 +1,548 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { initializeApp } from 'firebase/app';
+import { 
+  getFirestore, 
+  collection, 
+  doc, 
+  setDoc, 
+  onSnapshot, 
+  query,
+  deleteDoc
+} from 'firebase/firestore';
+import { 
+  getAuth, 
+  signInAnonymously, 
+  onAuthStateChanged,
+  signInWithCustomToken 
+} from 'firebase/auth';
+import { 
+  Trophy, 
+  ChevronRight, 
+  ChevronLeft, 
+  CheckCircle2, 
+  BarChart3, 
+  LogOut, 
+  User, 
+  ShieldCheck, 
+  Download, 
+  Lock, 
+  Trash2, 
+  AlertTriangle, 
+  RotateCcw, 
+  FileText, 
+  Info, 
+  Clock, 
+  Lightbulb,
+  Timer as TimerIcon
+} from 'lucide-react';
+
+// --- CONFIGURATION FIREBASE ---
+const firebaseConfig = JSON.parse(__firebase_config);
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'hankook-quiz-2026';
+
+const ADMIN_PASSWORD = "Hankook2026";
+
+// --- LISTE DES PARTICIPANTS OFFICIELS ---
+const PARTICIPANTS_LIST = [
+  "Artz, Maya", "Avignone, Antonino", "Bibert, Emmanuelle", 
+  "Bowe-Coletti, Emilie", "Calamatianos, Corinne", "Dorsi, Sarah", 
+  "Hopp, Noémie", "Pierre, Céline", "Pinotie, Alexis-Xavier", 
+  "Reimen, Célia", "Saunois, Jonathan", "Schuster, Martine", 
+  "Sokol, Béatrice", "Steinmetz, Isabelle", "Vogel, Yannick", "Weissbeck, Carole"
+].sort();
+
+// --- QUESTIONS DU TEST ---
+const QUESTIONS = [
+  { id: 1, category: "Profil & Histoire", text: "En quelle année Hankook Tire a-t-il été créé ?", options: ["1941", "1953", "1968", "1982"], correct: 0, explanation: "Fondée sous le nom de Chosun Tire Company, c'est le premier manufacturier de pneus de l'histoire de la Corée." },
+  { id: 2, category: "Profil & Histoire", text: "Quel est le classement mondial actuel d'Hankook en termes de chiffre d'affaires ?", options: ["3ème", "5ème", "7ème", "10ème"], correct: 2, explanation: "Hankook s'est hissé à la 7e place mondiale grâce à une croissance technologique constante." },
+  { id: 3, category: "Profil & Histoire", text: "Quel était le chiffre d'affaires d'Hankook en 2024 ?", options: ["4,5 milliards d'€", "6,9 milliards d'€", "8,2 milliards d'€", "10 milliards d'€"], correct: 1, explanation: "Ce chiffre de 6,9 milliards d'euros témoigne de la forte expansion de la marque." },
+  { id: 4, category: "Profil & Histoire", text: "Comment s'appelle le centre de R&D mondial d'Hankook situé à Pangyo ?", options: ["Hankook Hub", "Technoplex", "Innovation Center", "Research Park"], correct: 1, explanation: "Le Technoplex est le cœur névralgique de l'innovation d'Hankook." },
+  { id: 5, category: "Profil & Histoire", text: "Combien d'usines de fabrication Hankook possède-t-il dans le monde ?", options: ["4", "6", "8", "12"], correct: 2, explanation: "Le groupe dispose de 8 usines stratégiques pour servir ses marchés globaux." },
+  { id: 6, category: "Profil & Histoire", text: "Quelle est la capacité de production annuelle totale d'Hankook ?", options: ["50 millions de pneus", "100 millions de pneus", "150 millions de pneus", "200 millions de pneus"], correct: 1, explanation: "Avec 100 millions d'unités par an, Hankook répond à la demande mondiale croissante." },
+  { id: 7, category: "Profil & Histoire", text: "Dans combien de pays la marque Hankook est-elle présente ?", options: ["80 pays", "120 pays", "160 pays", "200 pays"], correct: 2, explanation: "La marque bénéficie d'une distribution mondiale étendue dans plus de 160 pays." },
+  { id: 8, category: "Profil & Histoire", text: "Quel est le slogan (Vision) d'Hankook ?", options: ["Drive Your Way", "Moving Forward", "Driving Emotion", "The Future Driven"], correct: 2, explanation: "Driving Emotion exprime l'engagement de la marque pour la passion automobile." },
+  { id: 9, category: "Produits de la Marque", text: "Quelle gamme est spécifiquement dédiée aux véhicules électriques ?", options: ["Ventus", "Kinergy", "iON", "Dynapro"], correct: 2, explanation: "La gamme iON est optimisée pour le poids et le couple élevé des véhicules électriques." },
+  { id: 10, category: "Produits de la Marque", text: "Quel pneu représente le segment 'Ultra Ultra High Performance' (UUHP) ?", options: ["Ventus S1 evo 3", "Ventus Prime 4", "Ventus S1 evo Z", "Kinergy Eco 2"], correct: 2, explanation: "Le S1 evo Z est conçu pour les supercars et la haute performance extrême." },
+  { id: 11, category: "Produits de la Marque", text: "Quelle est la marque 'Secondary' (2ème ligne) du groupe Hankook ?", options: ["Aurora", "Laufenn", "Kingstar", "Hankook Plus"], correct: 1, explanation: "Laufenn offre une gamme simplifiée avec un excellent rapport qualité/prix." },
+  { id: 12, category: "Produits de la Marque", text: "Quel est le nom de la gamme All-Season (Toutes saisons) phare d'Hankook ?", options: ["Kinergy 4S2", "Ventus AllSeason", "Winter i*cept", "Smart Flex"], correct: 0, explanation: "Le Kinergy 4S2 est régulièrement primé pour son équilibre toute l'année." },
+  { id: 13, category: "Produits de la Marque", text: "Quelle gamme correspond aux pneus destinés aux SUV et au Tout-Terrain ?", options: ["Ventus", "Dynapro", "Vantra", "Winter i*cept"], correct: 1, explanation: "Dynapro couvre tous les besoins SUV, du routier au tout-terrain." },
+  { id: 14, category: "Produits de la Marque", text: "Le pneu 'Winter i*cept RS3' est optimisé pour :", options: ["Le circuit", "Les conditions hivernales européennes", "Les routes glacées nordiques", "Les véhicules utilitaires"], correct: 1, explanation: "Il offre une sécurité maximale sur les routes mouillées ou enneigées d'Europe centrale." },
+  { id: 15, category: "Produits de la Marque", text: "Quelle gamme équipe les véhicules utilitaires légers ?", options: ["Dynapro", "Vantra", "iON SUV", "Kinergy"], correct: 1, explanation: "Vantra privilégie la longévité et la robustesse sous charges lourdes." },
+  { id: 16, category: "Produits de la Marque", text: "Quelle est la différence entre le marquage 'Star' et 'i Star' chez BMW ?", options: ["i Star est pour l'hiver", "i Star est dédié aux BMW électriques", "i Star est auto-réparant", "Aucune différence"], correct: 1, explanation: "Le marquage i Star est dédié aux homologations (OE) pour la gamme de véhicules électriques BMW i." },
+  { id: 17, category: "Produits de la Marque", text: "Quel avantage principal offre le pneu iON pour un véhicule électrique ?", options: ["Plus de bruit", "Moins d'autonomie", "Réduction du bruit et gain d'autonomie", "Uniquement le design"], correct: 2, explanation: "Il réduit les bruits de roulement et maximise la résistance au roulement." },
+  { id: 18, category: "Innovation & Performance", text: "Comment s'appelle le centre d'essai hivernal d'Hankook en Finlande ?", options: ["Technoring", "Technotrac", "Arctic Center", "Ivalo Track"], correct: 1, explanation: "Technotrac à Ivalo permet de tester les pneus hiver dans des conditions arctiques extrêmes." },
+  { id: 19, category: "Innovation & Performance", text: "Hankook est le partenaire technique exclusif de quel championnat mondial ?", options: ["Formule 1", "WRC", "ABB FIA Formula E", "Moto GP"], correct: 2, explanation: "Fournisseur exclusif de la Formule E, Hankook démontre son leadership électrique." },
+  { id: 20, category: "Innovation & Performance", text: "Que signifie le marquage 'Star' sur le flanc d'un pneu ?", options: ["Pneu de secours", "Pneu rechapé", "Homologation spécifique BMW", "Pneu étoile"], correct: 2, explanation: "C'est le sceau d'approbation indiquant que le pneu respecte les standards de performance BMW." },
+  { id: 21, category: "Innovation & Performance", text: "Comment s'appelle le plus grand circuit d'essai privé d'Asie ouvert par Hankook ?", options: ["Technotrac", "Technoring", "Pangyo Circuit", "Geumsan Track"], correct: 1, explanation: "Le Technoring est un circuit ultra-moderne permettant des tests de sécurité à haute vitesse." },
+  { id: 22, category: "Innovation & Performance", text: "Quelle technologie est utilisée pour réduire le bruit de cavité à l'intérieur du pneu ?", options: ["SealGuard", "Sound Absorber", "ContiSilent", "RunFlat"], correct: 1, explanation: "Une mousse polyuréthane absorbe les résonances d'air pour un confort acoustique supérieur." },
+  { id: 23, category: "Innovation & Performance", text: "Combien de centres de R&D Hankook possède-t-il au total ?", options: ["3", "5", "7", "9"], correct: 1, explanation: "Ces 5 centres adaptent les produits aux spécificités de chaque marché régional majeur." },
+  { id: 24, category: "Innovation & Performance", text: "Quelle est la particularité du pneu 'iON' concernant la résistance au roulement ?", options: ["Elle est plus élevée", "Elle est minimisée pour favoriser l'autonomie", "Elle est identique", "Aucune importance"], correct: 1, explanation: "La faible résistance au roulement est cruciale pour maximiser l'autonomie des batteries des VE." },
+  { id: 25, category: "Innovation & Performance", text: "Dans le test comparatif sur BMW M4, quel pneu obtient le meilleur temps ?", options: ["Marque concurrente A", "Marque concurrente B", "Hankook Ventus S1 evo Z", "Pneu série standard"], correct: 2, explanation: "Le Ventus S1 evo Z a surpassé ses concurrents sur le circuit Technoring." }
+];
+
+const formatTime = (seconds) => {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+};
+
+const getAdvice = (score) => {
+  if (score === 25) return "Expert Hankook absolu ! Votre connaissance est parfaite. Restez à l'affût des prochaines innovations iON.";
+  if (score >= 20) return "Excellent score ! Vous maîtrisez les fondamentaux. Relisez les détails sur les homologations OE.";
+  if (score >= 15) return "Bon résultat. Une petite révision sur les centres de R&D vous aidera à atteindre l'excellence.";
+  return "N'hésitez pas à reprendre la présentation pour consolider vos bases sur les gammes phares de la marque.";
+};
+
+export default function App() {
+  const [currentUser, setCurrentUser] = useState(null);
+  const [participant, setParticipant] = useState(null);
+  const [step, setStep] = useState('auth'); 
+  const [currentQuestion, setCurrentQuestion] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(true);
+  
+  const [secondsElapsed, setSecondsElapsed] = useState(0);
+  const [isTimerRunning, setIsTimerRunning] = useState(false);
+  const timerRef = useRef(null);
+
+  const [showAdminModal, setShowAdminModal] = useState(false);
+  const [adminInput, setAdminInput] = useState('');
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [adminError, setAdminError] = useState(false);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetPasswordInput, setResetPasswordInput] = useState('');
+
+  // Authentification
+  useEffect(() => {
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth error:", err);
+      }
+    };
+    initAuth();
+
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setCurrentUser(u);
+      setLoading(false);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Timer
+  useEffect(() => {
+    if (isTimerRunning) {
+      timerRef.current = setInterval(() => setSecondsElapsed(prev => prev + 1), 1000);
+    } else {
+      clearInterval(timerRef.current);
+    }
+    return () => clearInterval(timerRef.current);
+  }, [isTimerRunning]);
+
+  // Firestore
+  useEffect(() => {
+    if (!currentUser) return;
+    const q = query(collection(db, 'artifacts', appId, 'public', 'data', 'results'));
+    const unsubscribe = onSnapshot(q, (snapshot) => {
+      setResults(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+    }, (err) => console.error("Firestore error:", err));
+    return () => unsubscribe();
+  }, [currentUser]);
+
+  const hasCompleted = (name) => results.some(r => r.name === name);
+
+  const handleStartQuiz = (name) => {
+    if (hasCompleted(name)) return;
+    setParticipant(name);
+    setSecondsElapsed(0);
+    setIsTimerRunning(true);
+    setStep('quiz');
+  };
+
+  const handleAnswer = (optionIdx) => {
+    setAnswers((prev) => ({ ...prev, [currentQuestion]: optionIdx }));
+  };
+
+  const calculateScore = () => {
+    return QUESTIONS.reduce((acc, q, idx) => acc + (answers[idx] === q.correct ? 1 : 0), 0);
+  };
+
+  const submitQuiz = async () => {
+    if (!currentUser) return;
+    setIsTimerRunning(false);
+    const score = calculateScore();
+    const resultData = {
+      name: participant,
+      score,
+      total: QUESTIONS.length,
+      duration: secondsElapsed,
+      timestamp: new Date().toISOString(),
+      details: answers
+    };
+    try {
+      await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'results', `${participant.replace(/\W/g, '_')}`), resultData);
+      setStep('result');
+    } catch (err) {
+      console.error("Submission error:", err);
+      setStep('result');
+    }
+  };
+
+  const downloadPDFReport = (pName, pScore, pTime, pDetails) => {
+    const printWindow = window.open('', '_blank');
+    let html = `
+      <html>
+        <head>
+          <title>Bilan Hankook - ${pName}</title>
+          <style>
+            body { font-family: sans-serif; padding: 40px; color: #333; line-height: 1.5; }
+            .header { border-bottom: 3px solid #FF6B00; padding-bottom: 20px; margin-bottom: 30px; display: flex; justify-content: space-between; align-items: center; }
+            .logo { color: #FF6B00; font-weight: 900; font-style: italic; font-size: 28px; text-transform: uppercase; }
+            .summary { background: #f9f9f9; padding: 25px; border-radius: 20px; margin-bottom: 30px; display: flex; gap: 40px; }
+            .val { font-size: 24px; font-weight: 900; color: #000; }
+            .card { border: 1px solid #eee; padding: 20px; border-radius: 12px; margin-bottom: 15px; page-break-inside: avoid; }
+            .correct { color: #22c55e; font-weight: bold; }
+            .wrong { color: #ef4444; font-weight: bold; }
+          </style>
+        </head>
+        <body>
+          <div class="header"><div class="logo">Hankook</div><div>Bilan de connaissances 2026</div></div>
+          <div class="summary">
+            <div><div>Participant</div><div class="val">${pName}</div></div>
+            <div><div>Score Final</div><div class="val">${pScore} / 25</div></div>
+            <div><div>Temps</div><div class="val">${formatTime(pTime)}</div></div>
+          </div>
+          <div style="background:#fff5eb; padding:20px; border-radius:15px; margin-bottom:30px;">
+            <strong>Conseil de progression :</strong><br/>${getAdvice(pScore)}
+          </div>
+          <h3>Détail des réponses</h3>
+          ${QUESTIONS.map((q, idx) => {
+            const userAnswerIdx = pDetails[idx];
+            const isCorrect = userAnswerIdx === q.correct;
+            return `
+              <div class="card">
+                <div><strong>${idx + 1}. ${q.text}</strong></div>
+                <div style="font-size: 12px;">Votre réponse : <span class="${isCorrect ? 'correct' : 'wrong'}">${q.options[userAnswerIdx]}</span></div>
+                ${!isCorrect ? `<div style="font-size: 12px;">Bonne réponse : <span class="correct">${q.options[q.correct]}</span></div>` : ''}
+                <div class="expl" style="font-size: 11px; margin-top: 10px; color: #666; font-style: italic;">Note pédagogique : ${q.explanation}</div>
+              </div>
+            `;
+          }).join('')}
+        </body>
+      </html>
+    `;
+    printWindow.document.write(html);
+    printWindow.document.close();
+    setTimeout(() => { printWindow.print(); }, 800);
+  };
+
+  const handleUnlockParticipant = async (resId) => {
+    try {
+      await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'results', resId));
+    } catch (err) {
+      console.error("Error unlocking participant:", err);
+    }
+  };
+
+  if (loading) return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-[#FF6B00]"></div>
+    </div>
+  );
+
+  const sortedResults = [...results].sort((a, b) => (b.score - a.score) || (a.duration - b.duration));
+
+  return (
+    <div className="min-h-screen bg-gray-50 font-sans text-gray-900 pb-10">
+      <header className="bg-black text-white p-4 sticky top-0 z-50 shadow-md">
+        <div className="max-w-6xl mx-auto flex justify-between items-center">
+          <div className="flex items-center gap-3 cursor-pointer" onClick={() => setStep('auth')}>
+            <div className="bg-[#FF6B00] w-10 h-10 flex items-center justify-center rounded">
+              <span className="text-white font-black text-xl italic">H</span>
+            </div>
+            <div>
+              <h1 className="font-black italic text-xl tracking-tighter uppercase leading-none">Hankook</h1>
+              <p className="text-[9px] tracking-widest uppercase opacity-70 leading-none mt-1">Driving Emotion</p>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-4">
+            {step === 'quiz' && (
+              <div className="flex items-center gap-2 px-3 py-1.5 bg-zinc-900 rounded-lg">
+                <TimerIcon size={16} className="text-[#FF6B00] animate-pulse" />
+                <span className="font-mono font-bold text-lg">{formatTime(secondsElapsed)}</span>
+              </div>
+            )}
+            <button 
+              onClick={() => isAdminAuthenticated ? setStep('admin') : setShowAdminModal(true)}
+              className={`p-2 rounded-lg transition-colors ${step === 'admin' ? 'bg-[#FF6B00] text-white' : 'text-zinc-500 hover:text-white hover:bg-zinc-800'}`}
+              title="Zone Admin"
+            >
+              <ShieldCheck size={20} />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className={`mx-auto mt-8 px-4 transition-all duration-500 ${step === 'auth' || step === 'result' ? 'max-w-6xl' : 'max-w-2xl'}`}>
+        
+        {step === 'auth' && (
+          <div className="bg-white rounded-3xl shadow-xl p-8 border border-gray-100 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <h2 className="text-3xl font-black uppercase italic tracking-tighter text-center mb-10">Test de Connaissances 2026</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {PARTICIPANTS_LIST.map((name) => {
+                const done = hasCompleted(name);
+                return (
+                  <button
+                    key={name}
+                    disabled={done}
+                    onClick={() => handleStartQuiz(name)}
+                    className={`flex items-center justify-between p-5 border rounded-2xl transition-all group text-left shadow-sm ${
+                      done 
+                        ? 'bg-gray-50 border-gray-100 text-gray-300 cursor-not-allowed opacity-70' 
+                        : 'bg-white border-gray-200 hover:border-[#FF6B00] hover:shadow-lg active:scale-95'
+                    }`}
+                  >
+                    <span className="font-bold truncate">{name}</span>
+                    {done ? (
+                      <div className="flex items-center gap-1">
+                        <CheckCircle2 className="text-green-500" size={18} />
+                        <span className="text-[9px] font-black uppercase tracking-tighter bg-gray-200 text-gray-400 px-1.5 py-0.5 rounded">Fait</span>
+                      </div>
+                    ) : (
+                      <ChevronRight className="text-gray-300 group-hover:text-[#FF6B00] transition-transform group-hover:translate-x-1" size={18} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {step === 'quiz' && (
+          <div className="bg-white rounded-3xl shadow-xl overflow-hidden animate-in slide-in-from-right-4 duration-300">
+            <div className="w-full bg-gray-100 h-1.5">
+              <div className="bg-[#FF6B00] h-full transition-all duration-500" style={{ width: `${((currentQuestion + 1) / 25) * 100}%` }}></div>
+            </div>
+            <div className="p-8">
+              <div className="flex justify-between items-center mb-6">
+                <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">{QUESTIONS[currentQuestion].category}</span>
+                <span className="text-sm font-bold text-[#FF6B00]">Question {currentQuestion + 1} / 25</span>
+              </div>
+              <h3 className="text-2xl font-bold mb-8 leading-tight">{QUESTIONS[currentQuestion].text}</h3>
+              <div className="space-y-3">
+                {QUESTIONS[currentQuestion].options.map((opt, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => handleAnswer(idx)}
+                    className={`w-full p-5 text-left rounded-2xl border-2 transition-all font-medium text-lg flex justify-between items-center ${
+                      answers[currentQuestion] === idx 
+                        ? 'border-[#FF6B00] bg-orange-50 text-[#FF6B00]' 
+                        : 'border-gray-100 hover:border-gray-300'
+                    }`}
+                  >
+                    {opt}
+                    {answers[currentQuestion] === idx && <CheckCircle2 className="text-[#FF6B00]" size={24} />}
+                  </button>
+                ))}
+              </div>
+              <div className="flex justify-between mt-10">
+                <button
+                  disabled={currentQuestion === 0}
+                  onClick={() => setCurrentQuestion(prev => prev - 1)}
+                  className={`px-6 py-3 font-bold ${currentQuestion === 0 ? 'text-gray-200' : 'text-gray-400 hover:text-black'}`}
+                >
+                  <ChevronLeft size={18} className="inline mr-1" /> Précédent
+                </button>
+                {currentQuestion === 24 ? (
+                  <button
+                    disabled={answers[24] === undefined}
+                    onClick={submitQuiz}
+                    className="bg-[#FF6B00] text-white px-10 py-3 rounded-xl font-black uppercase italic shadow-lg hover:bg-black transition-all"
+                  >
+                    Valider le test
+                  </button>
+                ) : (
+                  <button
+                    disabled={answers[currentQuestion] === undefined}
+                    onClick={() => setCurrentQuestion(prev => prev + 1)}
+                    className="bg-black text-white px-10 py-3 rounded-xl font-bold flex items-center gap-2 hover:bg-[#FF6B00] transition-all"
+                  >
+                    Suivant <ChevronRight size={18} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {step === 'result' && (
+          <div className="animate-in fade-in slide-in-from-bottom-8 duration-700">
+            <div className="bg-white rounded-3xl shadow-xl p-10 text-center mb-8 relative overflow-hidden">
+              <div className="w-20 h-20 bg-[#FF6B00] rounded-full flex items-center justify-center mx-auto mb-6 shadow-lg">
+                <Trophy size={40} className="text-white" />
+              </div>
+              <h2 className="text-4xl font-black uppercase italic tracking-tighter mb-2">Bilan Terminé</h2>
+              <p className="text-gray-500 mb-8 text-xl font-medium">Bravo {participant} !</p>
+              
+              <div className="flex flex-col md:flex-row gap-4 justify-center mb-8 max-w-2xl mx-auto">
+                <div className="bg-gray-50 p-8 rounded-3xl flex-1 border border-gray-100 text-center">
+                  <div className="text-6xl font-black">{calculateScore()} <span className="text-xl text-gray-300">/ 25</span></div>
+                  <div className="text-[10px] font-black uppercase text-[#FF6B00] mt-1 tracking-widest">Score total</div>
+                </div>
+                <div className="bg-gray-50 p-8 rounded-3xl flex-1 border border-gray-100 text-center">
+                  <div className="text-6xl font-black">{formatTime(secondsElapsed)}</div>
+                  <div className="text-[10px] font-black uppercase text-[#FF6B00] mt-1 tracking-widest">Temps réalisé</div>
+                </div>
+              </div>
+
+              <div className="max-w-2xl mx-auto mb-8 bg-orange-50 p-6 rounded-3xl border border-orange-100 text-left flex gap-4 shadow-sm">
+                <Lightbulb className="text-[#FF6B00] flex-shrink-0" size={32} />
+                <div>
+                  <h4 className="font-black uppercase italic text-sm text-[#FF6B00] mb-1">Conseil de progression</h4>
+                  <p className="text-sm text-gray-700 font-medium leading-relaxed">{getAdvice(calculateScore())}</p>
+                </div>
+              </div>
+
+              <button 
+                onClick={() => downloadPDFReport(participant, calculateScore(), secondsElapsed, answers)}
+                className="bg-black text-white px-10 py-5 rounded-2xl font-black uppercase italic flex items-center gap-3 mx-auto hover:bg-[#FF6B00] transition-all shadow-xl"
+              >
+                <FileText size={20} /> Télécharger mon bilan (.PDF)
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {QUESTIONS.map((q, idx) => {
+                const userChoice = answers[idx];
+                const isCorrect = userChoice === q.correct;
+                return (
+                  <div key={idx} className={`bg-white p-6 rounded-3xl border-l-8 ${isCorrect ? 'border-green-500' : 'border-red-500'} shadow-sm relative`}>
+                    <div className="text-[9px] font-black uppercase text-gray-400 mb-2">{q.category}</div>
+                    <h5 className="font-bold text-sm mb-3 leading-snug">{idx + 1}. {q.text}</h5>
+                    <div className="text-xs mb-1">Votre réponse : <span className={isCorrect ? 'text-green-600 font-bold' : 'text-red-600 font-bold'}>{q.options[userChoice]}</span></div>
+                    {!isCorrect && <div className="text-xs mb-1 text-green-600 font-bold">Bonne réponse : {q.options[q.correct]}</div>}
+                    <div className="bg-gray-50 p-3 rounded-xl mt-3 text-[11px] text-gray-500 italic leading-relaxed flex gap-2">
+                        <Info size={14} className="flex-shrink-0 mt-0.5" />
+                        <span>{q.explanation}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="text-center mt-12">
+                <button onClick={() => window.location.reload()} className="text-gray-400 hover:text-black font-bold uppercase text-xs tracking-widest underline decoration-2">Quitter et revenir à l'accueil</button>
+            </div>
+          </div>
+        )}
+
+        {/* TABLEAU ADMINISTRATEUR */}
+        {step === 'admin' && isAdminAuthenticated && (
+          <div className="bg-white rounded-3xl shadow-xl p-8 animate-in fade-in duration-300 max-w-5xl mx-auto">
+            <div className="flex justify-between items-center mb-8 border-b pb-6">
+              <div>
+                <h2 className="text-3xl font-black uppercase italic tracking-tighter">Classement de l'équipe</h2>
+                <p className="text-sm text-gray-500">Trié par performance (Score & Temps)</p>
+              </div>
+              <button onClick={() => { setIsAdminAuthenticated(false); setStep('auth'); }} className="p-2 text-red-500 hover:bg-red-50 rounded-xl transition-all"><LogOut size={24} /></button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="text-[10px] uppercase text-gray-400 border-b">
+                    <th className="pb-4 px-2">Rang</th>
+                    <th className="pb-4 px-2">Participant</th>
+                    <th className="pb-4 px-2">Score</th>
+                    <th className="pb-4 px-2">Temps</th>
+                    <th className="pb-4 px-2 text-center">Bilan PDF</th>
+                    <th className="pb-4 px-2 text-center">Gestion</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedResults.length === 0 ? <tr><td colSpan="6" className="py-10 text-center text-gray-400 italic">Aucun résultat.</td></tr> : 
+                    sortedResults.map((res, index) => (
+                      <tr key={res.id} className={`border-b hover:bg-gray-50 transition-colors ${index < 3 ? 'bg-orange-50/20' : ''}`}>
+                        <td className="py-4 px-2 font-black text-gray-300">{index + 1}</td>
+                        <td className="py-4 px-2 font-bold">{res.name}</td>
+                        <td className="py-4 px-2"><span className="bg-[#FF6B00] text-white px-2.5 py-1 rounded-lg font-black text-xs shadow-sm">{res.score} / 25</span></td>
+                        <td className="py-4 px-2 text-sm font-mono font-bold text-gray-500 flex items-center gap-1.5 mt-1.5"><Clock size={12} />{formatTime(res.duration)}</td>
+                        <td className="py-4 px-2 text-center">
+                          <button onClick={() => downloadPDFReport(res.name, res.score, res.duration, res.details)} className="text-gray-400 hover:text-black transition-all bg-white border border-gray-100 p-1.5 rounded shadow-sm"><FileText size={18} /></button>
+                        </td>
+                        <td className="py-4 px-2 text-center">
+                          <button onClick={() => handleUnlockParticipant(res.id)} className="text-zinc-300 hover:text-blue-500 transition-all" title="Supprimer et débloquer"><RotateCcw size={18} /></button>
+                        </td>
+                      </tr>
+                    ))
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-12 p-8 border-2 border-red-50 rounded-2xl flex items-center justify-between">
+              <div>
+                <h4 className="text-xs font-black text-red-500 uppercase tracking-widest mb-1">Zone Critique</h4>
+                <p className="text-sm text-gray-400">Réinitialise le test pour tout le monde.</p>
+              </div>
+              <button onClick={() => setShowResetModal(true)} className="bg-red-50 text-red-500 px-6 py-2.5 rounded-xl font-bold border border-red-100 hover:bg-red-500 hover:text-white transition-all shadow-sm">Réinitialiser tout</button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* MODAL AUTH ADMIN */}
+      {showAdminModal && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4">
+          <form className="bg-white rounded-3xl p-8 max-w-sm w-full animate-in zoom-in-95 duration-200 shadow-2xl border-t-8 border-[#FF6B00]" 
+                onSubmit={(e) => { e.preventDefault(); if(adminInput === ADMIN_PASSWORD) { setIsAdminAuthenticated(true); setStep('admin'); setShowAdminModal(false); setAdminError(false); } else { setAdminError(true); } }}>
+            <h3 className="text-2xl font-black uppercase italic mb-6 tracking-tighter text-center">Authentification</h3>
+            <input type="password" placeholder="Mot de passe" autoFocus value={adminInput} onChange={(e) => setAdminInput(e.target.value)} 
+                   className={`w-full p-4 bg-gray-50 border-2 rounded-xl mb-4 outline-none transition-all ${adminError ? 'border-red-500 animate-shake' : 'focus:border-[#FF6B00]'}`} />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowAdminModal(false)} className="flex-1 py-4 font-bold text-gray-400 hover:text-black">Annuler</button>
+              <button type="submit" className="flex-1 py-4 bg-black text-white rounded-xl font-bold hover:bg-[#FF6B00] transition-all">Valider</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL RESET CONFIRMATION */}
+      {showResetModal && (
+        <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[110] flex items-center justify-center p-4">
+          <form className="bg-zinc-900 text-white rounded-3xl p-8 max-w-sm w-full border border-red-900/50" 
+                onSubmit={async (e) => { e.preventDefault(); if(resetPasswordInput === ADMIN_PASSWORD) { setLoading(true); await Promise.all(results.map(res => deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'results', res.id)))); window.location.reload(); } }}>
+            <div className="flex items-center gap-3 mb-4 text-red-500">
+                <AlertTriangle size={32} />
+                <h3 className="text-xl font-black uppercase">Attention</h3>
+            </div>
+            <p className="text-sm text-gray-400 mb-6 font-medium">Saisissez le mot de passe pour effacer définitivement tous les scores.</p>
+            <input type="password" value={resetPasswordInput} onChange={(e) => setResetPasswordInput(e.target.value)} 
+                   className="w-full p-4 bg-zinc-800 border border-zinc-700 rounded-xl mb-6 outline-none focus:border-red-500 text-white" placeholder="Mot de passe" />
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setShowResetModal(false)} className="flex-1 py-4 font-bold text-gray-400">Annuler</button>
+              <button type="submit" className="flex-1 py-4 bg-red-600 rounded-xl font-bold">Tout supprimer</button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <style dangerouslySetInnerHTML={{ __html: `
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+        .animate-shake { animation: shake 0.2s ease-in-out 0s 2; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #FF6B00; }
+        .italic-title { letter-spacing: -0.05em; }
+      `}} />
+    </div>
+  );
+}
